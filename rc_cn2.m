@@ -12,7 +12,7 @@ resposta={};
 vetorx=[];
 vetory=[];
 %% Parametros de inicialização
-DadosTable = readtable('1-FSO_T40_V20_06042022');
+DadosTable = readtable('1-FSO_T28_V6_06042022.csv');
 Dados = DadosTable{:, 2:end};  % Ignorando a primeira coluna (Time)
 
 % Parâmetros
