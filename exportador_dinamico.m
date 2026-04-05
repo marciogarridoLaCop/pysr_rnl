@@ -1,4 +1,7 @@
-%% Exportador MAT2CSV - Tréplica (ordenado + nome inteligente)
+
+
+
+%% Exportador MAT2CSV - CONSOLIDADO (ORDENAÇÃO EXPERIMENTAL)
 
 clc;
 clear;
@@ -10,11 +13,12 @@ else
     currentPath = fileparts(mfilename('fullpath'));
 end
 
-% Caminho base relativo
-basePath = fullfile(currentPath, '\Dados_Reais\Primeira');
+% Caminho base
+basePath = fullfile(currentPath, 'Dados_Reais/Primeira');
 
 % Entrada do usuário
-treplica = input('Digite a tréplica (1, 2 ou 3): ', 's');
+treplica = strtrim(input('Digite a tréplica (1, 2 ou 3): ', 's'));
+modo = strtrim(input('Deseja processar (1) todos os arquivos ou (2) apenas o primeiro? ', 's'));
 
 % Data do experimento
 dataExp = '06042022';
@@ -22,54 +26,110 @@ dataExp = '06042022';
 % Listar arquivos
 arquivos = dir(fullfile(basePath, '*.mat'));
 
-% 🔥 ORDENAR POR DATA DE MODIFICAÇÃO (mais antigo → mais novo)
-[~, idx] = sort([arquivos.datenum]);
+%% 🔥 ORDENAÇÃO CORRETA (T + ORDEM DAS FASES)
+
+tempVals = zeros(length(arquivos),1);
+faseOrder = zeros(length(arquivos),1);
+
+% Ordem real das fases do experimento
+ordemFases = [6 10 12 16 20];
+
+for i = 1:length(arquivos)
+    
+    nome = arquivos(i).name;
+    
+    % Extrair temperatura (Txx)
+    t = regexp(nome, 'T(\d+)', 'tokens');
+    if ~isempty(t)
+        tempVals(i) = str2double(t{1}{1});
+    else
+        tempVals(i) = Inf;
+    end
+    
+    % Extrair fase (Vxx)
+    v = regexp(nome, 'V(\d+)', 'tokens');
+    if ~isempty(v)
+        fase = str2double(v{1}{1});
+        
+        % Mapear para ordem correta
+        pos = find(ordemFases == fase);
+        
+        if ~isempty(pos)
+            faseOrder(i) = pos;
+        else
+            faseOrder(i) = Inf;
+        end
+    else
+        faseOrder(i) = Inf;
+    end
+end
+
+% Ordenar
+[~, idx] = sortrows([tempVals, faseOrder]);
 arquivos = arquivos(idx);
 
-% Loop
+%% 🔥 CONSOLIDAÇÃO
+
+DADOS_CONSOLIDADOS = timetable();
+
 for i = 1:length(arquivos)
-   
+    
     nomeArquivo = arquivos(i).name;
-   
+    
     if startsWith(nomeArquivo, [treplica '-']) && ...
        contains(nomeArquivo, dataExp)
-       
+
         fprintf('Processando: %s\n', nomeArquivo);
-       
+
         fullFilename_IN = fullfile(basePath, nomeArquivo);
-       
-        % Carregar somente DADOS
+        
         load(fullFilename_IN, 'DADOS');
-       
+        
         if ~exist('DADOS', 'var')
             warning('DADOS não encontrado em %s', nomeArquivo);
             continue;
         end
-       
-        % 🔥 EXTRAIR FASE DO NOME (ex: V0, V20...)
+        
+        % Extrair fase
         tokens = regexp(nomeArquivo, '_(V\d+)_', 'tokens');
-       
+        
         if ~isempty(tokens)
-            fase = tokens{1}{1};
+            faseStr = tokens{1}{1};
         else
-            fase = 'V_UNKNOWN';
+            faseStr = 'V_UNKNOWN';
         end
-       
-        % 🔥 GERAR TIMESTAMP ATUAL
-        timestamp = datestr(now, 'yyyymmdd_HHMMSS');
-       
-        % 🔥 NOME DO CSV: FASE + DATA/HORA
-        nomeCSV = [fase '_' timestamp '.csv'];
-       
-        % 🔥 SALVAR NO MESMO DIRETÓRIO DO SCRIPT (SEM COPIAR MAT)
-        fullFilename_OUT = fullfile(currentPath, nomeCSV);
-       
-        writetimetable(DADOS, fullFilename_OUT);
-       
-        fprintf('Exportado: %s\n\n', nomeCSV);
-       
+        
+        % Adicionar metadados
+        DADOS.Fase = repmat({faseStr}, height(DADOS), 1);
+        DADOS.Arquivo = repmat({nomeArquivo}, height(DADOS), 1);
+        
+        % Concatenar
+        DADOS_CONSOLIDADOS = [DADOS_CONSOLIDADOS; DADOS];
+        
         clear DADOS;
+
+        % Parar se for apenas o primeiro
+        if strcmp(modo, '2')
+            disp('Modo "apenas o primeiro" selecionado. Encerrando...');
+            break;
+        end
     end
 end
 
-disp('Processo finalizado!');
+%% 🔥 VALIDAÇÃO FINAL
+
+if isempty(DADOS_CONSOLIDADOS)
+    error('Nenhum dado foi carregado. Verifique filtros.');
+end
+
+%% 🔥 EXPORTAÇÃO
+
+timestamp = datestr(now, 'yyyymmdd_HHMMSS');
+nomeCSV = ['CONSOLIDADO_T' treplica '_' timestamp '.csv'];
+
+fullFilename_OUT = fullfile(currentPath, nomeCSV);
+
+writetimetable(DADOS_CONSOLIDADOS, fullFilename_OUT);
+
+disp('Arquivo consolidado gerado com sucesso!');
+fprintf('Arquivo: %s\n', nomeCSV);
